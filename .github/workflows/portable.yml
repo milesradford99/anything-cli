@@ -1,0 +1,42 @@
+# fork（anything-cli）：打免安装的便携包（scripts/agent/build-portable.mjs），手动触发。
+# 所有目标都在 ubuntu 上交叉打包：npm install --os/--cpu/--libc 取各目标的预编译原生依赖，Node 取官方发行包并校验 sha256。
+# 产物作为 workflow artifact 上传，不自动发 Release。
+name: portable
+
+on:
+  workflow_dispatch:
+    inputs:
+      node:
+        description: 打进包里的 Node 版本
+        default: '24.15.0'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: >-
+          node scripts/agent/build-portable.mjs --node ${{ inputs.node }}
+          --target linux-x64 --target linux-arm64 --target linux-x64-musl
+          --target darwin-arm64 --target darwin-x64
+          --target win32-x64 --target win32-arm64
+      - name: 冒烟（linux-x64）
+        run: |
+          dir=$(ls -d .build/portable/catbus-*-linux-x64)
+          "$dir/bin/catbus" version
+          "$dir/bin/catbus" doctor
+          "$dir/bin/catbus-agent" tools --names > /dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catbus-portable
+          path: |
+            .build/portable/*.tar.gz
+            .build/portable/SHA256SUMS

@@ -29,6 +29,7 @@ import { confirm } from './confirm.js'
 import { nativeHint } from './hints.js'
 import { commandHelp, GLOBAL_HELP, platformHelp, resourceHelp, rootHelp } from './help.js'
 import { FORMATS, type Format, Output, parseFields } from './output.js'
+import * as guard from '../agent/guard.js' // fork（anything-cli）：风控冷却与限速，见 docs/fork/README.md
 
 z.config(z.locales.zhCN())
 
@@ -241,6 +242,7 @@ async function runPlatform(platform: Platform, words: string[], parsed: Parsed, 
   await readFileOptions(options)
   const network = await resolveNetwork(p, g.proxy)
   log.debug(`${p} (${endpoint}) ${key}`, { account: identity.account, ...network })
+  await guard.before(p, command, log) // fork（anything-cli）
   const handler = await command.handler!()
   const controller = new AbortController()
   const ctx = createHandlerContext({ platform, endpoint, command, args, options, identity, network, log, raw: out.raw, signal: controller.signal })
@@ -257,6 +259,9 @@ async function runPlatform(platform: Platform, words: string[], parsed: Parsed, 
       if (key === 'auth login' && data && typeof (data as Account).account === 'string') out.meta.account = (data as Account).account
       out.result(settle(command, ctx, data))
     }
+  } catch (err) {
+    await guard.after(p, command, err) // fork（anything-cli）
+    throw err
   } finally {
     await persistCredential(ctx.credential, snapshot)
   }

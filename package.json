@@ -32,7 +32,8 @@
   },
   "type": "module",
   "bin": {
-    "catbus": "dist/cli/main.js"
+    "catbus": "dist/cli/main.js",
+    "catbus-agent": "dist/agent/main.js"
   },
   "files": [
     "dist",
@@ -56,7 +57,9 @@
     "build:web": "node scripts/build-web.mjs",
     "prepack": "npm run build && npm run build:web",
     "assets:jd": "node scripts/fetch-jd-models.mjs",
-    "assets:ocr": "node scripts/fetch-ocr-models.mjs"
+    "assets:ocr": "node scripts/fetch-ocr-models.mjs",
+    "gen:skills": "npm run build && node dist/agent/main.js skills",
+    "bench:startup": "npm run build && node scripts/agent/bench-startup.mjs"
   },
   "dependencies": {
     "@cv-cat/catbus-assets-jd": "0.1.0",
