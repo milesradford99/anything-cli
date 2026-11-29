@@ -8,8 +8,8 @@ import { parseArgs } from 'node:util'
 //   catbus-agent tools    列出交给 Agent 的命令目录（JSON）
 //   catbus-agent guard    查看 / 解除风控冷却
 //   catbus-agent skills   从注册表生成 Agent 技能
-//   catbus-agent remote   远程任务：云端提交、取结果（以私有 GitHub 仓库为总线，见 docs/fork/remote.md）
-//   catbus-agent worker   本机 worker：执行云端提交的远程任务
+//   catbus-agent remote-exec  远程任务的执行端（配在 relay worker 里，见 docs/fork/remote.md）
+//   catbus-agent remote       查看远程任务的本机策略
 // 和 catbus 一样：stdout 只有 JSON（mcp 时只有协议消息），提示写到 stderr。
 
 const HELP = `catbus-agent：把 catbus 交给 AI Agent 用
@@ -25,13 +25,10 @@ const HELP = `catbus-agent：把 catbus 交给 AI Agent 用
   catbus-agent skills [--out <目录>] [--check]
       从注册表生成 Agent 技能，默认写到 .claude/skills/catbus-reference/；--check 只检查是否最新
 
-  catbus-agent remote keygen | init [--bus gh:<owner>/<repo>] [--target <名字>]
-  catbus-agent remote run [--remote gh:<owner>/<repo>[#target]] [--remote-timeout 秒] [--remote-async] <catbus 命令...>
-  catbus-agent remote get <gh:owner/repo#号>
+  catbus-agent remote-exec
+      远程任务的执行端：stdin 为 {"argv": [...]}，按本机策略检查后执行 catbus，stdout 为信封。配在 relay worker 的执行器里
   catbus-agent remote check <catbus 命令...> | policy
-      远程任务：在云端提交命令，由本机 worker 执行（等同于 catbus <命令> --remote ...）
-  catbus-agent worker [--bus gh:<owner>/<repo>] [--target <名字>] [--interval 秒] [--timeout 秒] [--once]
-      本机 worker：轮询总线，只执行签名正确、本机允许的读取类命令
+      检查一条命令能不能远程执行 / 列出本机允许远程执行的命令
 
 在 Claude Code 里接入：
   claude mcp add catbus -- catbus-agent mcp
@@ -127,10 +124,36 @@ async function main(argv: string[]): Promise<number> {
       }
       return print('skills', values.check ? 'check' : null, { dir: relative(process.cwd(), out) || '.', files: files.size, changed: stale })
     }
-    case 'remote':
-      return (await import('./remote/cli.js')).remoteCommand(rest, print)
-    case 'worker':
-      return (await import('./remote/cli.js')).workerCommand(rest, print)
+    case 'remote-exec': {
+      const chunks: Buffer[] = []
+      for await (const c of process.stdin) chunks.push(c as Buffer)
+      const { remoteExec } = await import('./remote/exec.js')
+      const { envelope, code } = await remoteExec(Buffer.concat(chunks).toString('utf8'))
+      process.stdout.write(JSON.stringify(envelope) + '\n')
+      return code
+    }
+    case 'remote': {
+      const { checkArgv, loadPolicy, matchAllow, policyFile } = await import('./remote/policy.js')
+      const [action, ...args] = rest
+      try {
+        const policy = await loadPolicy()
+        if (action === 'check') {
+          const c = checkArgv(args[0] === '--' ? args.slice(1) : args, policy)
+          return print('remote', 'check', { allowed: true, platform: c.platform, command: c.command })
+        }
+        if (action === 'policy') {
+          const { buildCatalog } = await import('./catalog.js')
+          const allowed = buildCatalog({ readOnly: true })
+            .filter((e) => !e.command.stream && (!policy.allow || policy.allow.some((p) => matchAllow(p, e.platform.id, e.command.resource, e.command.action))))
+            .map((e) => `${e.platform.id} ${e.command.key}`)
+          return print('remote', 'policy', { file: policyFile(), policy, commands: allowed.length, allowed })
+        }
+      } catch (e) {
+        const err = e as { code?: string; message: string; hint?: string | null }
+        return print('remote', action ?? null, null, { code: err.code ?? 'ERROR', message: err.message, hint: err.hint ?? null })
+      }
+      return print('remote', action ?? null, null, { code: 'USAGE', message: `未知的子命令：remote ${action ?? ''}`.trim(), hint: 'catbus-agent remote check <命令> | policy' })
+    }
   }
   return print(cmd, null, null, { code: 'USAGE', message: `未知的命令：${cmd}`, hint: 'catbus-agent --help' })
 }

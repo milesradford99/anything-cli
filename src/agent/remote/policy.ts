@@ -4,9 +4,8 @@ import { readTextIfExists } from '../../core/fsutil.js'
 import { catbusHome } from '../../core/paths.js'
 import { findPlatform, PLATFORMS } from '../../platforms/index.js'
 import { buildCatalog, type CatalogEntry, findEntry } from '../catalog.js'
-import { RemoteError } from './task.js'
 
-// fork（anything-cli）：远程任务能执行什么。
+// fork（anything-cli）：远程任务能执行什么。中转（签名、总线、worker）在独立的 relay 项目里，这里只管 catbus 自己的规则。
 //
 // 两层：
 //   1. 内置的硬规则（提交方和 worker 都检查，改不了）：
@@ -15,11 +14,10 @@ import { RemoteError } from './task.js'
 //      - 不能带改变执行环境或输出的全局选项：--proxy、-y、-o、-v、--help、--version、--web；
 //      - --raw 默认不行（原始对象里常有带签名的链接），本机策略打开 raw 才行；
 //      - 不能 --all（翻页不封顶），--limit 不超过上限。
-//   2. 本机策略文件 ~/.catbus/agent/remote.json（只在 worker 一侧，云端改不了）：
+//   2. 本机策略文件 ~/.catbus/agent/remote.json（只在执行的一侧，提交方改不了）：
 //      {
 //        "allow": ["xhs", "douyin item search", "bilibili item *"],   // 不写时为全部读取类命令
 //        "accounts": ["default"],                                    // -a 只能用这些；不写时不限
-//        "authors": ["your-github-login"],                           // 只认这些人开的 issue；不写时为总线仓库的 owner
 //        "raw": false,
 //        "max_limit": 200
 //      }
@@ -27,17 +25,26 @@ import { RemoteError } from './task.js'
 export interface RemotePolicy {
   allow: string[] | null
   accounts: string[] | null
-  authors: string[] | null
   raw: boolean
   maxLimit: number
 }
 
 export const DEFAULT_MAX_LIMIT = 200
 
-export const DEFAULT_POLICY: RemotePolicy = { allow: null, accounts: null, authors: null, raw: false, maxLimit: DEFAULT_MAX_LIMIT }
+export const DEFAULT_POLICY: RemotePolicy = { allow: null, accounts: null, raw: false, maxLimit: DEFAULT_MAX_LIMIT }
 
 /** 不能出现在远程任务里的全局选项。 */
 const FORBIDDEN_GLOBALS = ['proxy', 'yes', 'output', 'verbose', 'help', 'version', 'web'] as const
+
+export class RemoteError extends Error {
+  code: string
+  hint: string | null
+  constructor(code: string, message: string, hint: string | null = null) {
+    super(message)
+    this.code = code
+    this.hint = hint
+  }
+}
 
 export function policyFile(): string {
   return join(catbusHome(), 'agent', 'remote.json')
@@ -58,12 +65,12 @@ export function parsePolicy(text: string | null): RemotePolicy {
     throw new RemoteError('USAGE', `${policyFile()} 不是合法的 JSON：${(e as Error).message}`)
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new RemoteError('USAGE', `${policyFile()} 应为对象`)
-  const unknown = Object.keys(raw).filter((k) => !['allow', 'accounts', 'authors', 'raw', 'max_limit'].includes(k))
+  const unknown = Object.keys(raw).filter((k) => !['allow', 'accounts', 'raw', 'max_limit'].includes(k))
   if (unknown.length) throw new RemoteError('USAGE', `${policyFile()} 有不认识的键：${unknown.join(', ')}`)
   const maxLimit = raw.max_limit == null ? DEFAULT_MAX_LIMIT : Number(raw.max_limit)
   if (!Number.isInteger(maxLimit) || maxLimit < 1) throw new RemoteError('USAGE', `${policyFile()}：max_limit 应为正整数`)
   if (raw.raw != null && typeof raw.raw !== 'boolean') throw new RemoteError('USAGE', `${policyFile()}：raw 应为 true / false`)
-  return { allow: strList(raw.allow, 'allow'), accounts: strList(raw.accounts, 'accounts'), authors: strList(raw.authors, 'authors'), raw: raw.raw === true, maxLimit }
+  return { allow: strList(raw.allow, 'allow'), accounts: strList(raw.accounts, 'accounts'), raw: raw.raw === true, maxLimit }
 }
 
 export async function loadPolicy(): Promise<RemotePolicy> {
@@ -89,7 +96,7 @@ export interface CheckedTask {
   entry: CatalogEntry
 }
 
-const deny = (message: string, hint: string | null = null) => new RemoteError('REJECTED', message, hint)
+const deny = (message: string, hint: string | null = null) => new RemoteError('UNSUPPORTED', message, hint)
 
 /**
  * 检查一条 argv 能不能远程执行。提交方用 DEFAULT_POLICY（只有硬规则），worker 用本机策略。
