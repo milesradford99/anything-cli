@@ -8,6 +8,8 @@ import { parseArgs } from 'node:util'
 //   catbus-agent tools    列出交给 Agent 的命令目录（JSON）
 //   catbus-agent guard    查看 / 解除风控冷却
 //   catbus-agent skills   从注册表生成 Agent 技能
+//   catbus-agent remote   远程任务：云端提交、取结果（以私有 GitHub 仓库为总线，见 docs/fork/remote.md）
+//   catbus-agent worker   本机 worker：执行云端提交的远程任务
 // 和 catbus 一样：stdout 只有 JSON（mcp 时只有协议消息），提示写到 stderr。
 
 const HELP = `catbus-agent：把 catbus 交给 AI Agent 用
@@ -22,6 +24,14 @@ const HELP = `catbus-agent：把 catbus 交给 AI Agent 用
       查看 / 解除风控冷却（解除前请先在浏览器里完成平台的验证）
   catbus-agent skills [--out <目录>] [--check]
       从注册表生成 Agent 技能，默认写到 .claude/skills/catbus-reference/；--check 只检查是否最新
+
+  catbus-agent remote keygen | init [--bus gh:<owner>/<repo>] [--target <名字>]
+  catbus-agent remote run [--remote gh:<owner>/<repo>[#target]] [--remote-timeout 秒] [--remote-async] <catbus 命令...>
+  catbus-agent remote get <gh:owner/repo#号>
+  catbus-agent remote check <catbus 命令...> | policy
+      远程任务：在云端提交命令，由本机 worker 执行（等同于 catbus <命令> --remote ...）
+  catbus-agent worker [--bus gh:<owner>/<repo>] [--target <名字>] [--interval 秒] [--timeout 秒] [--once]
+      本机 worker：轮询总线，只执行签名正确、本机允许的读取类命令
 
 在 Claude Code 里接入：
   claude mcp add catbus -- catbus-agent mcp
@@ -117,6 +127,10 @@ async function main(argv: string[]): Promise<number> {
       }
       return print('skills', values.check ? 'check' : null, { dir: relative(process.cwd(), out) || '.', files: files.size, changed: stale })
     }
+    case 'remote':
+      return (await import('./remote/cli.js')).remoteCommand(rest, print)
+    case 'worker':
+      return (await import('./remote/cli.js')).workerCommand(rest, print)
   }
   return print(cmd, null, null, { code: 'USAGE', message: `未知的命令：${cmd}`, hint: 'catbus-agent --help' })
 }

@@ -9,7 +9,10 @@ process.stdout.on('error', (err: NodeJS.ErrnoException) => {
 
 const { run } = await import('./dispatch.js')
 const { closeTransports } = await import('../core/http.js')
-const code = await run(process.argv.slice(2))
+// fork（anything-cli）：`--remote` 把命令交给本机 worker 执行，见 docs/fork/remote.md
+const forkArgs = process.argv.slice(2)
+const forkRemote = forkArgs.slice(0, forkArgs.includes('--') ? forkArgs.indexOf('--') : undefined).some((a) => a === '--remote' || a.startsWith('--remote='))
+const code = forkRemote ? await (await import('../agent/remote/client.js')).runRemote(forkArgs) : await run(forkArgs)
 await closeTransports()
 // 原生连接（长连接的 WebSocket 等）可能还挂着句柄：输出写完后直接退出
 const flush = (stream: NodeJS.WriteStream) => new Promise<void>((resolve) => stream.write('', () => resolve()))
