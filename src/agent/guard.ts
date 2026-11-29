@@ -116,7 +116,8 @@ async function update(platform: string, fn: (s: PlatformState) => void): Promise
   return s
 }
 
-const exempt = (command: CommandLike) => command.resource === 'auth'
+/** auth 命令（登录态查询、切换账号）不受冷却和限速限制：完成验证后要能查登录态。 */
+export const exempt = (command: CommandLike) => command.resource === 'auth'
 
 function minutes(ms: number): string {
   const m = Math.ceil(ms / 60_000)

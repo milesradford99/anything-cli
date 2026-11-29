@@ -128,6 +128,12 @@ describe('MCP 工具', () => {
     await byName.get('catbus_run')!.call({ platform: 'bilibili', command: 'comment replies', args: { item: 'BV1', comment: '9' } })
     expect(calls[1]!.argv.slice(-3)).toEqual(['--', 'BV1', '9'])
 
+    // 登录 / 登出不交给 Agent：说明原因，并给出让用户在终端运行的命令
+    const login = await byName.get('catbus_run')!.call({ platform: 'rednote', command: 'auth login' })
+    expect(login.isError).toBe(true)
+    expect(parse(login).error).toMatchObject({ code: 'USAGE', hint: '请用户在终端运行：catbus xhs auth login' })
+    expect(parse(login).error.message).toContain('终端')
+
     const bad = await byName.get('catbus_run')!.call({ platform: 'xhs', command: 'item nope' })
     expect(bad.isError).toBe(true)
     expect(parse(bad).error.code).toBe('USAGE')
@@ -176,6 +182,10 @@ describe('MCP 工具', () => {
       expect(r.isError).toBe(true)
       expect(parse(r).error).toMatchObject({ code: 'RISK_CONTROL', detail: { cooldown: true } })
       expect(calls.length).toBe(0)
+      // auth 命令不受冷却限制（与子进程里的 guard 一致）：完成验证后要能查登录态
+      const st = await tools.find((t) => t.name === 'catbus_run')!.call({ platform: 'xhs', command: 'auth status' })
+      expect(st.isError).toBeUndefined()
+      expect(calls.map((c) => c.argv.slice(0, 3))).toEqual([['xhs', 'auth', 'status']])
       const g = parse(await tools.find((t) => t.name === 'catbus_guard')!.call({}))
       expect(g.data.platforms[0]).toMatchObject({ platform: 'xhs', cooling: true })
     } finally {
