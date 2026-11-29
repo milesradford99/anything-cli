@@ -1,4 +1,5 @@
 import { resolveNetwork } from '../core/config.js'
+import { applyAccountProxy } from '../agent/proxy.js' // fork（anything-cli）：按账号的代理
 import { CatbusError } from '../core/errors.js'
 import type { Logger } from '../core/log.js'
 import type { Command, Endpoint, HandlerContext, Platform } from '../core/registry.js'
@@ -56,7 +57,7 @@ export async function prepare(inv: Invocation): Promise<Prepared> {
     throw new CatbusError('USAGE', '这里不能从 stdin 读取 cookie（--cookie -）', { hint: '直接给出 cookie，或用 @文件 从文件读取' })
   }
   await readFileOptions(options)
-  const network = await resolveNetwork(platform.id, undefined)
+  const network = await applyAccountProxy(await resolveNetwork(platform.id, undefined), platform.id, identity.account, undefined) // fork（anything-cli）
   const handler = await command.handler!()
   const ctx = createHandlerContext({ platform, endpoint, command, args, options, identity, network, log, raw: false, signal: inv.signal })
   const snapshot = credentialSnapshot(ctx.credential, ep, command)

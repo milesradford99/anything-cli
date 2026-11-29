@@ -25,7 +25,28 @@ describe('fork 接缝', () => {
     expect(body.indexOf('guard.before(p, command, log)')).toBeGreaterThan(body.indexOf("g['dry-run']"))
     expect(body.indexOf('guard.before(p, command, log)')).toBeLessThan(body.indexOf('command.handler!()'))
     expect(body).toMatch(/catch \(err\) \{\n\s+await guard\.after\(p, command, err\)[^\n]*\n\s+throw err\n\s+\} finally \{/)
-    expect([...src.matchAll(/fork（anything-cli）/g)].length).toBe(3)
+    expect([...src.matchAll(/fork（anything-cli）/g)].length).toBe(5)
+  })
+
+  it('账号代理的钩子在 dispatch.ts 和 exec.ts 里都在：--proxy 之外，账号代理覆盖平台 / 全局代理', async () => {
+    for (const [file, call] of [
+      ['src/cli/dispatch.ts', 'applyAccountProxy(await resolveNetwork(p, g.proxy), p, identity.account, g.proxy)'],
+      ['src/cli/exec.ts', 'applyAccountProxy(await resolveNetwork(platform.id, undefined), platform.id, identity.account, undefined)'],
+    ] as const) {
+      const src = await readFile(join(ROOT, file), 'utf8')
+      expect(src, file).toMatch(/^import \{ applyAccountProxy \} from '\.\.\/agent\/proxy\.js'/m)
+      expect(src, file).toContain(call)
+    }
+  })
+
+  it('main.ts 在运行前后同步登录态保险库', async () => {
+    const src = await readFile(join(ROOT, 'src/cli/main.ts'), 'utf8')
+    const pull = src.indexOf("vault.hook('pull'")
+    const run = src.indexOf('await run(process.argv.slice(2))')
+    const push = src.indexOf("vault.hook('push'")
+    expect(pull).toBeGreaterThan(0)
+    expect(pull).toBeLessThan(run)
+    expect(push).toBeGreaterThan(run)
   })
 
   it('package.json 带着 catbus-agent 入口', async () => {

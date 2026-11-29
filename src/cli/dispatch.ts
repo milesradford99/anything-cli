@@ -30,6 +30,7 @@ import { nativeHint } from './hints.js'
 import { commandHelp, GLOBAL_HELP, platformHelp, resourceHelp, rootHelp } from './help.js'
 import { FORMATS, type Format, Output, parseFields } from './output.js'
 import * as guard from '../agent/guard.js' // fork（anything-cli）：风控冷却与限速，见 docs/fork/README.md
+import { applyAccountProxy } from '../agent/proxy.js' // fork（anything-cli）：按账号的代理
 
 z.config(z.locales.zhCN())
 
@@ -240,7 +241,7 @@ async function runPlatform(platform: Platform, words: string[], parsed: Parsed, 
   if (needConfirm) await confirm(`catbus ${p} ${key} ${argWords.join(' ')}`.trim(), g.yes ?? false)
 
   await readFileOptions(options)
-  const network = await resolveNetwork(p, g.proxy)
+  const network = await applyAccountProxy(await resolveNetwork(p, g.proxy), p, identity.account, g.proxy) // fork（anything-cli）
   log.debug(`${p} (${endpoint}) ${key}`, { account: identity.account, ...network })
   await guard.before(p, command, log) // fork（anything-cli）
   const handler = await command.handler!()
