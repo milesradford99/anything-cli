@@ -28,6 +28,12 @@ describe('fork 接缝', () => {
     expect([...src.matchAll(/fork（anything-cli）/g)].length).toBe(3)
   })
 
+  it('cli/main.ts 里的 --remote 钩子还在（见 docs/fork/remote.md）', async () => {
+    const src = await readFile(join(ROOT, 'src/cli/main.ts'), 'utf8')
+    expect(src).toMatch(/const code = forkRemote \? await \(await import\('\.\.\/agent\/remote\/client\.js'\)\)\.runRemote\(forkArgs\) : await run\(forkArgs\)/)
+    expect([...src.matchAll(/fork（anything-cli）/g)].length).toBe(1)
+  })
+
   it('package.json 带着 catbus-agent 入口', async () => {
     const pkg = JSON.parse(await readFile(join(ROOT, 'package.json'), 'utf8'))
     expect(pkg.bin['catbus-agent']).toBe('dist/agent/main.js')

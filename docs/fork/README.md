@@ -3,7 +3,7 @@
 本仓库 fork 自 [cv-cat/catbus](https://github.com/cv-cat/catbus)（MIT）。catbus 负责平台本身：签名还原、登录、多账号、代理、统一的 JSON 信封。
 这个 fork 在它外面加一层，让 AI Agent 用起来更顺手、更安全，思路来自 enterprise-cli（一份元数据同时生成 CLI / MCP / Skills、启动速度守护、原生分发）。
 
-**原则：上游的目录一律不改。** 新能力都在 fork 自己的目录里，对上游文件的改动只有两处、共 8 行，见「接缝」。这样同步上游时几乎不会冲突。
+**原则：上游的目录一律不改。** 新能力都在 fork 自己的目录里，对上游文件的改动只有三处、共 12 行，见「接缝」。这样同步上游时几乎不会冲突。
 
 ## 加了什么
 
@@ -15,6 +15,7 @@
 | 命令目录 | `catbus-agent tools` | 交给 Agent 的全部命令及其 JSON Schema |
 | 启动基准 | `npm run bench:startup` | 冷启动 p50 / p95，可加 `--max-p95` 接进 CI |
 | 便携包 | `node scripts/agent/build-portable.mjs` | 自带 Node 运行时，解压即用，不用装 Node |
+| 远程任务 | `catbus <命令> --remote`；`catbus-agent remote-exec` | 云端提交命令，本机用自己的网络和登录态执行。中转由独立的 relay 项目负责，catbus 只有提交方和执行端两个薄接入点，见 [remote.md](remote.md) |
 
 统一 JSON 输出、zod 校验、命令懒加载、细分的错误码（`AUTH_EXPIRED`、`RISK_CONTROL` 等）catbus 本身已经有了，这里直接复用，没有另起一套。
 
@@ -131,6 +132,7 @@ GitHub Actions 里的 `portable` workflow（手动触发）打全部目标并上
 | 文件 | 改动 |
 |---|---|
 | `src/cli/dispatch.ts` | 1 行 import；`runPlatform` 里加载 handler 前 `await guard.before(...)`；`try` 后加一个 `catch` 调 `guard.after(...)` 再抛出。共 5 行 |
+| `src/cli/main.ts` | `--` 之前有 `--remote` 时把命令交给 `agent/remote/client.js` 的 `runRemote`，由它调用外部的中转命令（见 [remote.md](remote.md)）。共 4 行 |
 | `package.json` | `bin` 加 `catbus-agent`；`scripts` 加 `gen:skills`、`bench:startup`。共 3 行 |
 
 fork 自己的文件（上游没有，合并时不会冲突）：
@@ -138,8 +140,9 @@ fork 自己的文件（上游没有，合并时不会冲突）：
 ```
 src/agent/                 catalog.ts（命令目录）、tools.ts（MCP 工具）、mcp.ts（协议）、runner.ts（子进程）、
                            guard.ts（冷却与限速）、skills.ts（技能生成）、main.ts（catbus-agent 入口）
+src/agent/remote/          远程任务的接入点：policy / client / exec（见 remote.md）
 scripts/agent/             bench-startup.mjs、build-portable.mjs
-tests/agent/               guard / mcp / fork 的测试
+tests/agent/               guard / mcp / remote / fork 的测试
 .claude/skills/catbus-reference/   生成的技能
 .github/workflows/portable.yml
 docs/fork/                 本文
@@ -174,6 +177,7 @@ npx vitest run
 | 文件 | 可能的冲突 | 怎么解决 |
 |---|---|---|
 | `src/cli/dispatch.ts` | 上游改了 `runPlatform` 加载 handler 附近，或改了 `try / finally` | 取上游版本，再把三处 fork 钩子按原位置补回（import、`guard.before` 在 `command.handler!()` 之前、`catch` 在 `finally` 之前）。`tests/agent/fork.test.ts` 会指出缺了哪一处 |
+| `src/cli/main.ts` | 上游改了入口里 `run(...)` 那一行 | 取上游版本，再把 `--remote` 的 3 行钩子补回（`forkArgs`、`forkRemote`，`code` 按它分流）。`tests/agent/fork.test.ts` 会检查 |
 | `package.json` | 上游改了 `bin` 或 `scripts` 末尾 | 两边都保留：`catbus-agent` 的 bin、两个 script 加回去 |
 | `package-lock.json` | fork 没改它，正常不会冲突 | 万一冲突：取上游版本，再 `npm install` 重新生成 |
 | `.claude/skills/catbus-reference/` | 只有 fork 改它 | 合并后 `npm run gen:skills` 重新生成即可 |
