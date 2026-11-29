@@ -1,6 +1,6 @@
 import { describeOption, flagName, parseDuration } from '../core/options.js'
 import { findPlatform, PLATFORMS } from '../platforms/index.js'
-import { buildCatalog, type CatalogEntry, describe, findEntry, InputError, inputSchema, type JsonSchema, STREAM_MAX_MS, toArgv } from './catalog.js'
+import { AGENT_EXCLUDED, buildCatalog, type CatalogEntry, describe, findEntry, InputError, inputSchema, type JsonSchema, STREAM_MAX_MS, toArgv } from './catalog.js'
 import * as guard from './guard.js'
 import { type Envelope, type Runner, spawnRunner } from './runner.js'
 
@@ -118,7 +118,7 @@ export function createTools(options: ToolOptions = {}): AgentTool[] {
       throw err
     }
     // 冷却中的平台不起子进程：直接报错（子进程里的 guard 也会拦，这里省一次启动）
-    if (input.dry_run !== true) {
+    if (input.dry_run !== true && !guard.exempt(entry.command)) {
       const st = (await guard.readState()).platforms[entry.platform.id]
       if (guard.enabled() && st?.cooldown_until != null && st.cooldown_until > Date.now()) {
         const e = guard.cooldownError(entry.platform.id, st)
@@ -257,6 +257,11 @@ export function createTools(options: ToolOptions = {}): AgentTool[] {
           if (!entry) {
             const p = findPlatform(String(input.platform))
             const hint = p ? `catbus_platforms {"platform":"${p.id}"} 列出可用的命令` : 'catbus_platforms 列出全部平台'
+            const key = String(input.command).trim().split(/\s+/).join(' ')
+            if (p && AGENT_EXCLUDED.has(key)) {
+              // 登录 / 登出要人在终端里操作（扫码、短信、删除本地凭证），MCP 不代为执行
+              return textResult(usageEnvelope(null, `${key} 不能通过 MCP 执行：需要用户在终端里操作`, `请用户在终端运行：catbus ${p.id} ${key}`), true)
+            }
             const why = options.readOnly ? '（服务以只读模式启动，写操作不可用）' : ''
             return textResult(usageEnvelope(null, `没有这条命令：${input.platform} ${input.command}${why}`, hint), true)
           }

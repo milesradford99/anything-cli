@@ -296,7 +296,8 @@ function playableMedia(player: any, id: string, ps: any, playerCode: string | nu
     // 收集 tv_samsung 响应里的 s 挑战与 n 挑战，批量解算（yt-dlp 的 bulk solve 同款）
     const sd = player?.streamingData ?? {}
     const fmts: any[] = [...(sd.formats ?? []), ...(sd.adaptiveFormats ?? [])]
-    const sigChallenges = [...new Set(fmts.map((f) => /(?:^|&)s=([^&]+)/.exec(f.signatureCipher ?? '')?.[1] ?? null).filter((s): s is string => s != null))]
+    // 与 formatUrl 一样用 URLSearchParams 取 s：原文是百分号编码的（如 %3D），用原文当键会对不上
+    const sigChallenges = [...new Set(fmts.map((f) => (f.signatureCipher ? new URLSearchParams(f.signatureCipher).get('s') : null)).filter((s): s is string => s != null))]
     const nChallenges = [...new Set(fmts.map((f) => norm.formatN(f)).filter((s): s is string => s != null))]
     const solved = playerJsTest.solve
       ? playerJsTest.solve(playerCode, sigChallenges, nChallenges)

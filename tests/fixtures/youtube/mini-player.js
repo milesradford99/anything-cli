@@ -23,7 +23,7 @@ W.prototype.transform = function () {
 };
 var U = function (u, k, s) {
   var p = new W(u);
-  if (s != null) { p.set(k, s); }
+  if (s != null) { p.set(k, decodeURIComponent(s)); }
   p.set("alr", "yes");
   return p;
 };

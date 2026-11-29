@@ -558,8 +558,8 @@ export function playMedia(player: any, sig: Map<string, string> = new Map(), nSo
     list
       .map((f) => ({ f, url: formatUrl(f, sig, nSolved) }))
       .filter((x): x is { f: any; url: string } => x.url != null)
-  const videos = solve(adaptive.filter(isVideo)).sort((a, b) => (less(videoKey(b.f), videoKey(a.f)) ? -1 : 1))
-  const audios = solve(adaptive.filter(isAudio)).sort((a, b) => (less(audioKey(b.f), audioKey(a.f)) ? -1 : 1))
+  const videos = solve(adaptive.filter(isVideo)).sort((a, b) => (less(videoKey(a.f), videoKey(b.f)) ? -1 : 1))
+  const audios = solve(adaptive.filter(isAudio)).sort((a, b) => (less(audioKey(a.f), audioKey(b.f)) ? -1 : 1))
   const muxed = solve(muxedFmts).sort((a, b) => (b.f.height ?? 0) - (a.f.height ?? 0))
   const pick = videos.length && audios.length ? [videos[0], audios[0]] : muxed[0] ? [muxed[0]] : []
   return pick.map((x) =>

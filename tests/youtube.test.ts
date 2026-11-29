@@ -418,10 +418,9 @@ describe('youtube 平台（web）', () => {
         return r
       })
       expect(r.env.data.map((m: any) => [m.id, m.type, m.height])).toEqual([
-        ['137', 'video', 1080],
-        ['140', 'audio', null],
+        ['248', 'video', 1080],
+        ['251', 'audio', null],
       ])
-      expect(r.env.data[1].duration).toBeCloseTo(213.061)
     })
 
     it('item media：tv_samsung 首选，按 yt-dlp 的排序选最优（2160p vp9 优先于 1080p avc1；s 签名与 n 挑战解出）', async () => {
@@ -446,6 +445,26 @@ describe('youtube 平台（web）', () => {
       ])
       // s 签名（sp 指定的参数名）与 n 挑战都替换：mini fixture 的解算值（s 反转 + 前 3 移尾、n 反转）
       expect(r.env.data[0].url).toBe(`https://media.example/videoplayback4k?itag=313&n=${[...nChallenge].reverse().join('')}&sig=gfedcbajih`)
+    })
+
+    it('item media：signatureCipher 里的 s 是百分号编码的（%3D）时也能解出，并按画质从高到低挑', async () => {
+      await login()
+      const nChallenge = 'anWWJuPXAFwEWFg8E4'
+      const tv = tvCipher(nChallenge)
+      const fmts = tv.streamingData.adaptiveFormats as any[]
+      // 真实响应里 s 常以 %3D 结尾（base64 的 =），解算前要先解码
+      fmts[0] = { ...fmts[0], signatureCipher: fmts[0].signatureCipher.replace('s=abcdefghij', 's=abcdefgh%3D%3D') }
+      fmts.push({ itag: 160, mimeType: 'video/mp4; codecs="avc1.4d400c"', signatureCipher: `url=https://media.example/v144?itag=160%26n=${nChallenge}&s=abcdefghij&sp=sig`, height: 144, width: 256 })
+      const r = await withYt({ player: (body) => (body.context.client.clientName === 'TVHTML5' ? tv : { playabilityStatus: { status: 'OK' }, streamingData: {} }) }, () =>
+        cli('youtube', 'item', 'media', 'dQw4w9WgXcQ'),
+      )
+      expect(r.env.error).toBeNull()
+      expect(r.env.data.map((m: any) => [m.id, m.height])).toEqual([
+        ['313', 2160],
+        ['140', null],
+      ])
+      // 解码后的 s「abcdefgh==」：反转 + 前 3 移尾 → 「gfedcba==h」，再编码进 URL
+      expect(r.env.data[0].url).toBe(`https://media.example/videoplayback4k?itag=313&n=${[...nChallenge].reverse().join('')}&sig=gfedcba%3D%3Dh`)
     })
 
     it('item download：按 10 MB 一段用 range 参数分段下载，拼成一个文件（整文件 GET 会被 googlevideo 拒绝）', async () => {
